@@ -149,6 +149,25 @@ section {
   object-fit: cover;
 }
 
+.fotos-quadro {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.fotos-quadro .foto {
+  width: 100%;
+}
+
+.preview .fotos-quadro .foto {
+  height: 110px;
+}
+
+.foto-vazia {
+  min-height: 120px;
+}
+
 .card h3 {
   color: #a855f7;
   margin: 10px 0;
@@ -253,6 +272,35 @@ section {
   gap: 14px;
 }
 
+.cabecalho-painel {
+  max-width: 900px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.cabecalho-painel .btn {
+  margin-top: 0;
+  margin-left: 10px;
+}
+
+.mensagem {
+  min-height: 1.4em;
+  color: #6b4b8a;
+  overflow-wrap: anywhere;
+}
+
+.mensagem-erro {
+  color: #b91c1c;
+}
+
+.mensagem:not(:empty) {
+  margin-top: 8px;
+}
+
 .form-quadro label {
   display: flex;
   flex-direction: column;
@@ -261,6 +309,8 @@ section {
 }
 
 .form-quadro input[type="text"],
+.form-quadro input[type="email"],
+.form-quadro input[type="password"],
 .form-quadro input[type="number"],
 .form-quadro textarea {
   border: 2px solid #f9a8d4;

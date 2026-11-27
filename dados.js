@@ -1,67 +1,143 @@
-// 🗄️ Armazenamento local dos quadros
-// Funciona direto no navegador, sem servidor. A foto é guardada como imagem
-// (já comprimida) e os demais dados em texto no localStorage.
+let clienteSupabase;
 
-const CHAVE_QUADROS = "patinhas_quadros_v1";
-const SERVIDOR_IMAGENS = "http://127.0.0.1:3000";
+function obterClienteSupabase() {
+  if (clienteSupabase) return clienteSupabase;
 
-// Quadros que já vêm cadastrados no site (podem ser editados ou excluídos).
-const QUADROS_PADRAO = [
-  { id: 1, nome: "Gatinho Dorminhoco", descricao: "A calma e o aconchego dos lares que acolhem.", preco: 80, emoji: "🐱", foto: "", vendido: false },
-  { id: 2, nome: "Cachorrinho Feliz", descricao: "A alegria e a lealdade dos melhores amigos.", preco: 95, emoji: "🐶", foto: "", vendido: false },
-  { id: 3, nome: "Coelhinho de Pelúcia", descricao: "Ternura e delicadeza em tons suaves.", preco: 70, emoji: "🐰", foto: "", vendido: false },
-  { id: 4, nome: "Filhote Curioso", descricao: "A curiosidade que move os pequenos.", preco: 110, emoji: "🐾", foto: "", vendido: false },
-  { id: 5, nome: "Pássaro Cantor", descricao: "Liberdade e a música da natureza.", preco: 85, emoji: "🐦", foto: "", vendido: false },
-  { id: 6, nome: "Hamster Preguiçoso", descricao: "A arte de descansar com carinho.", preco: 65, emoji: "🐹", foto: "", vendido: false },
-];
-
-// Lê os quadros salvos. Se não houver nada salvo, devolve os quadros padrão.
-function carregarQuadros() {
-  try {
-    const salvo = localStorage.getItem(CHAVE_QUADROS);
-    if (!salvo) return QUADROS_PADRAO.map((q) => ({ ...q }));
-    const lista = JSON.parse(salvo);
-    if (!Array.isArray(lista)) return QUADROS_PADRAO.map((q) => ({ ...q }));
-    return lista;
-  } catch (e) {
-    return QUADROS_PADRAO.map((q) => ({ ...q }));
+  const config = window.PATINHAS_SUPABASE_CONFIG;
+  if (!window.supabase || !config || !config.url || !config.publishableKey
+    || config.url.includes("COLE_AQUI") || config.publishableKey.includes("COLE_AQUI")) {
+    throw new Error("Configure o Project URL e a Publishable key em supabase-config.js.");
   }
+
+  try {
+    new URL(config.url);
+  } catch {
+    throw new Error("O Project URL em supabase-config.js não é válido.");
+  }
+
+  clienteSupabase = window.supabase.createClient(config.url, config.publishableKey);
+  return clienteSupabase;
 }
 
-// Salva a lista inteira de quadros.
-function salvarQuadros(lista) {
-  localStorage.setItem(CHAVE_QUADROS, JSON.stringify(lista));
+function tratarErroSupabase(erro) {
+  if (erro) throw new Error(erro.message || "Falha ao acessar o Supabase.");
+}
+
+async function carregarQuadros() {
+  const { data, error } = await obterClienteSupabase()
+    .from("quadros")
+    .select("id, nome, descricao, preco, emoji, fotos, vendido")
+    .order("id");
+  tratarErroSupabase(error);
+  return data.map((quadro) => ({ ...quadro, preco: Number(quadro.preco) }));
+}
+
+async function criarQuadro(quadro) {
+  const { data, error } = await obterClienteSupabase()
+    .from("quadros")
+    .insert(quadro)
+    .select("id, nome, descricao, preco, emoji, fotos, vendido")
+    .single();
+  tratarErroSupabase(error);
+  return { ...data, preco: Number(data.preco) };
+}
+
+async function atualizarQuadro(id, quadro) {
+  const { data, error } = await obterClienteSupabase()
+    .from("quadros")
+    .update(quadro)
+    .eq("id", id)
+    .select("id, nome, descricao, preco, emoji, fotos, vendido")
+    .single();
+  tratarErroSupabase(error);
+  return { ...data, preco: Number(data.preco) };
+}
+
+async function atualizarStatusQuadro(id, vendido) {
+  const { data, error } = await obterClienteSupabase()
+    .from("quadros")
+    .update({ vendido })
+    .eq("id", id)
+    .select("id");
+  tratarErroSupabase(error);
+  if (!data.length) throw new Error("O quadro não foi encontrado para atualizar.");
+}
+
+async function excluirQuadro(id) {
+  const { data, error } = await obterClienteSupabase()
+    .from("quadros")
+    .delete()
+    .eq("id", id)
+    .select("id");
+  tratarErroSupabase(error);
+  if (!data.length) throw new Error("O quadro não foi encontrado para excluir.");
 }
 
 async function salvarImagem(dataUrl) {
-  const resposta = await fetch(`${SERVIDOR_IMAGENS}/api/imagens`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dataUrl }),
-  });
-  if (!resposta.ok) throw new Error("Não foi possível salvar a foto.");
-  const resultado = await resposta.json();
-  return resultado.foto;
+  const correspondencia = dataUrl.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!correspondencia) throw new Error("A imagem precisa estar no formato JPEG.");
+
+  const bytes = Uint8Array.from(atob(correspondencia[1]), (caractere) => caractere.charCodeAt(0));
+  const arquivo = new Blob([bytes], { type: "image/jpeg" });
+  if (arquivo.size > 3 * 1024 * 1024) throw new Error("A foto ultrapassa o limite de 3 MB.");
+
+  const caminho = `${crypto.randomUUID()}.jpg`;
+  const { error } = await obterClienteSupabase()
+    .storage
+    .from("quadros")
+    .upload(caminho, arquivo, { contentType: "image/jpeg", upsert: false });
+  tratarErroSupabase(error);
+  return caminho;
+}
+
+async function salvarImagens(dataUrls) {
+  const caminhos = [];
+  try {
+    for (const dataUrl of dataUrls) {
+      caminhos.push(await salvarImagem(dataUrl));
+    }
+  } catch (erro) {
+    const resultados = await Promise.allSettled(caminhos.map((caminho) => excluirImagem(caminho)));
+    const falhasLimpeza = resultados.filter((resultado) => resultado.status === "rejected");
+    const detalhe = falhasLimpeza.length
+      ? " Não foi possível remover todas as imagens temporárias do Storage."
+      : "";
+    throw new Error(`${erro.message}${detalhe}`);
+  }
+  return caminhos;
 }
 
 async function excluirImagem(foto) {
-  if (!foto || !foto.startsWith("imagens/")) return;
-  const resposta = await fetch(`${SERVIDOR_IMAGENS}/api/imagens`, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ foto }),
-  });
-  if (!resposta.ok) throw new Error("Não foi possível apagar a foto.");
+  if (!foto || !/^[0-9a-f-]{36}\.jpg$/i.test(foto)) return;
+  const { error } = await obterClienteSupabase().storage.from("quadros").remove([foto]);
+  tratarErroSupabase(error);
 }
 
-function urlDaFoto(quadro) {
-  if (quadro.foto && quadro.foto.startsWith("imagens/")) {
-    return `${SERVIDOR_IMAGENS}/${quadro.foto}`;
+function urlsDasFotos(quadro) {
+  const caminhos = Array.isArray(quadro.fotos) ? quadro.fotos : [];
+  return caminhos.slice(0, 2).map((caminho) =>
+    obterClienteSupabase().storage.from("quadros").getPublicUrl(caminho).data.publicUrl
+  );
+}
+
+function htmlFotos(quadro) {
+  const urls = urlsDasFotos(quadro);
+  if (!urls.length) {
+    return '<div class="foto foto-vazia">🖼️ Foto em breve</div>';
   }
-  return quadro.foto || `fotos/quadro${quadro.id}.jpg`;
+  return `<div class="fotos-quadro">${urls.slice(0, 2).map((url) => `
+    <div class="foto">
+      <img src="${escaparHtml(url)}" alt="${escaparHtml(quadro.nome)}" onerror="this.parentElement.innerHTML='🖼️ Foto em breve'">
+    </div>
+  `).join("")}</div>`;
 }
 
-// Gera o próximo id disponível.
-function proximoId(lista) {
-  return lista.reduce((maior, q) => Math.max(maior, Number(q.id) || 0), 0) + 1;
+function escaparHtml(valor) {
+  return String(valor ?? "").replace(/[&<>"']/g, (caractere) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[caractere]);
 }

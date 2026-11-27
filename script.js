@@ -1,131 +1,127 @@
-// Quadros carregados do armazenamento local (veja dados.js e cadastro.html).
-// A tela de venda mostra apenas os quadros que ainda estão disponíveis;
-// os que já foram vendidos continuam guardados no painel de cadastro.
-const todosQuadros = carregarQuadros();
-const quadros = todosQuadros.filter((q) => !q.vendido);
-
 const CHAVE_CARRINHO = "patinhas_carrinho_v1";
 
 function carregarCarrinho() {
   try {
     const salvo = localStorage.getItem(CHAVE_CARRINHO);
     if (!salvo) return [];
-
     const lista = JSON.parse(salvo);
     if (!Array.isArray(lista)) return [];
-
     return lista.filter((item) => item && typeof item === "object");
-  } catch (e) {
+  } catch (erro) {
+    console.warn("Não foi possível ler o carrinho salvo no navegador.", erro);
     return [];
   }
 }
 
-function salvarCarrinho() {
+function salvarCarrinho(carrinho) {
   try {
     localStorage.setItem(CHAVE_CARRINHO, JSON.stringify(carrinho));
-  } catch (e) {
-    console.warn("Não foi possível salvar o carrinho no navegador.", e);
+  } catch (erro) {
+    console.warn("Não foi possível salvar o carrinho no navegador.", erro);
   }
 }
-
-const carrinho = carregarCarrinho();
-
-const grid = document.getElementById("grid-quadros");
-const listaCarrinho = document.getElementById("lista-carrinho");
-const totalEl = document.getElementById("total");
 
 function formatar(valor) {
-  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-// Usa a foto cadastrada no painel; se não houver, tenta a foto da pasta "fotos".
-function fotoDoQuadro(q) {
-  return urlDaFoto(q);
-}
+async function iniciarLoja() {
+  const grid = document.getElementById("grid-quadros");
+  const gridGaleria = document.getElementById("grid-galeria");
+  const listaCarrinho = document.getElementById("lista-carrinho");
+  const totalEl = document.getElementById("total");
+  const carrinho = carregarCarrinho();
+  const todosQuadros = await carregarQuadros();
+  const quadros = todosQuadros.filter((quadro) => !quadro.vendido);
 
-const gridGaleria = document.getElementById("grid-galeria");
-
-function renderizarGaleria() {
-  todosQuadros.forEach((q) => {
-    const card = document.createElement("div");
-    card.className = "card";
-    card.innerHTML = `
-      <div class="foto">
-        <img src="${fotoDoQuadro(q)}" alt="${q.nome}" onerror="this.parentElement.innerHTML='🖼️ Foto em breve'">
-      </div>
-      <h3>${q.nome}</h3>
-      <textarea rows="3" placeholder="Escreva o significado deste quadro..."></textarea>
-    `;
-    gridGaleria.appendChild(card);
-  });
-}
-
-function renderizarQuadros() {
-  if (quadros.length === 0) {
-    grid.innerHTML =
-      "<p>Todos os quadros foram vendidos! 🎉💖 Muito obrigada por ajudar o Instituto Aurora Animal.</p>";
-    return;
+  function renderizarGaleria() {
+    gridGaleria.innerHTML = "";
+    todosQuadros.forEach((quadro) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `
+        ${htmlFotos(quadro)}
+        <h3>${escaparHtml(quadro.nome)}</h3>
+        <p>${escaparHtml(quadro.descricao || "Sem descrição cadastrada.")}</p>
+      `;
+      gridGaleria.appendChild(card);
+    });
   }
 
-  quadros.forEach((q) => {
-    const card = document.createElement("div");
-    card.className = "card";
-    card.innerHTML = `
-      <div class="foto">
-        <img src="${fotoDoQuadro(q)}" alt="${q.nome}" onerror="this.parentElement.innerHTML='🖼️ Foto em breve'">
-      </div>
-      <div class="emoji">${q.emoji || "🎨"}</div>
-      <h3>${q.nome}</h3>
-      <p>${formatar(q.preco)}</p>
-      <button class="btn" data-id="${q.id}">Adicionar 💖</button>
-    `;
-    grid.appendChild(card);
-  });
-
-  grid.addEventListener("click", (e) => {
-    if (e.target.tagName === "BUTTON") {
-      const id = Number(e.target.dataset.id);
-      const quadro = quadros.find((q) => q.id === id);
-      if (!quadro) return;
-      carrinho.push(quadro);
-      salvarCarrinho();
-      renderizarCarrinho();
+  function renderizarQuadros() {
+    grid.innerHTML = "";
+    if (quadros.length === 0) {
+      grid.innerHTML = "<p>Nenhum quadro disponível no momento. Confira novamente em breve! 💖</p>";
+      return;
     }
+
+    quadros.forEach((quadro) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `
+        ${htmlFotos(quadro)}
+        <div class="emoji">${escaparHtml(quadro.emoji || "🎨")}</div>
+        <h3>${escaparHtml(quadro.nome)}</h3>
+        <p>${escaparHtml(quadro.descricao || "")}</p>
+        <p>${formatar(quadro.preco)}</p>
+        <button class="btn" data-id="${quadro.id}">Adicionar 💖</button>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function renderizarCarrinho() {
+    listaCarrinho.innerHTML = "";
+    carrinho.forEach((item, index) => {
+      const li = document.createElement("li");
+      li.innerHTML = `${escaparHtml(item.emoji || "🎨")} ${escaparHtml(item.nome)} — ${formatar(item.preco)}
+        <button data-remover="${index}" aria-label="Remover ${escaparHtml(item.nome)} do carrinho" style="border:none;background:none;cursor:pointer;">❌</button>`;
+      listaCarrinho.appendChild(li);
+    });
+    const total = carrinho.reduce((soma, item) => soma + Number(item.preco), 0);
+    totalEl.textContent = "Total: " + formatar(total);
+  }
+
+  grid.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("button[data-id]");
+    if (!botao) return;
+    const quadro = quadros.find((item) => item.id === Number(botao.dataset.id));
+    if (!quadro) return;
+    carrinho.push(quadro);
+    salvarCarrinho(carrinho);
+    renderizarCarrinho();
   });
-}
 
-function renderizarCarrinho() {
-  listaCarrinho.innerHTML = "";
-  carrinho.forEach((item, index) => {
-    const li = document.createElement("li");
-    li.innerHTML = `${item.emoji} ${item.nome} — ${formatar(item.preco)}
-      <button onclick="remover(${index})" style="border:none;background:none;cursor:pointer;">❌</button>`;
-    listaCarrinho.appendChild(li);
+  listaCarrinho.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("button[data-remover]");
+    if (!botao) return;
+    carrinho.splice(Number(botao.dataset.remover), 1);
+    salvarCarrinho(carrinho);
+    renderizarCarrinho();
   });
-  const total = carrinho.reduce((soma, item) => soma + item.preco, 0);
-  totalEl.textContent = "Total: " + formatar(total);
-}
 
-function remover(index) {
-  carrinho.splice(index, 1);
-  salvarCarrinho();
-  renderizarCarrinho();
-}
+  document.getElementById("btn-finalizar").addEventListener("click", () => {
+    if (carrinho.length === 0) {
+      alert("Seu carrinho está vazio! 🛒");
+      return;
+    }
 
-document.getElementById("btn-finalizar").addEventListener("click", () => {
-  if (carrinho.length === 0) {
-    alert("Seu carrinho está vazio! 🛒");
-  } else {
-    const total = carrinho.reduce((soma, item) => soma + item.preco, 0);
+    const total = carrinho.reduce((soma, item) => soma + Number(item.preco), 0);
     alert(
       `Obrigado pela compra! 💖\n\n${formatar(total)} será 100% doado ao Instituto Aurora Animal de Mossoró/RN.\n\nVocê ajuda a salvar vidas! 🐶🐱`
     );
     carrinho.length = 0;
-    salvarCarrinho();
+    salvarCarrinho(carrinho);
     renderizarCarrinho();
-  }
-});
+  });
 
-renderizarCarrinho();
-renderizarQuadros();
-renderizarGaleria();
+  renderizarCarrinho();
+  renderizarQuadros();
+  renderizarGaleria();
+}
+
+iniciarLoja().catch((erro) => {
+  console.error("Não foi possível carregar os quadros do Supabase.", erro);
+  document.getElementById("grid-quadros").textContent =
+    "Não foi possível carregar os quadros. Confira a configuração do Supabase e tente novamente.";
+});
